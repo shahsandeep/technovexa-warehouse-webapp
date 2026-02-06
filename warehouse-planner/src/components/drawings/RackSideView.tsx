@@ -1,5 +1,6 @@
 import { forwardRef } from 'react';
 import type { RackType, PalletConfig, Unit } from '../../types';
+import { BEAM_HEIGHT, BASE_PLATE_HEIGHT, UPRIGHT_WIDTH, CLEARANCE_ABOVE_PALLET, calcRackHeight } from '../../types';
 import { formatDimension } from '../../utils/geometry';
 import { DimensionLine } from './DimensionLine';
 
@@ -12,7 +13,7 @@ interface Props {
 }
 
 export const RackSideView = forwardRef<SVGSVGElement, Props>(function RackSideView(
-  { rackType, pallet, unit, width = 300, height = 350 },
+  { rackType, pallet, unit, width = 350, height = 420 },
   ref
 ) {
   const padding = 55;
@@ -21,14 +22,12 @@ export const RackSideView = forwardRef<SVGSVGElement, Props>(function RackSideVi
 
   const rackDepth = rackType.rackDepth;
   const levels = rackType.levels;
-  const beamHeight = 100;
-  const basePlateHeight = 50;
-  const uprightWidth = 80;
-  const levelHeight = pallet.height + 200;
-  const totalRackHeight = basePlateHeight + levels * levelHeight + beamHeight;
+  const levelHeight = pallet.height + BEAM_HEIGHT + CLEARANCE_ABOVE_PALLET;
+  const totalRackHeight = calcRackHeight(levels, pallet.height);
+  const uprightSection = UPRIGHT_WIDTH * 0.6; // upright section depth visible from side
 
   const scaleX = drawW / (rackDepth + 150);
-  const scaleY = drawH / (totalRackHeight + 100);
+  const scaleY = drawH / (totalRackHeight + 200);
   const sc = Math.min(scaleX, scaleY);
 
   const ox = padding + (drawW - rackDepth * sc) / 2;
@@ -55,147 +54,109 @@ export const RackSideView = forwardRef<SVGSVGElement, Props>(function RackSideVi
       <line
         x1={ox - 15} y1={oy}
         x2={ox + rackDepth * sc + 15} y2={oy}
-        stroke="#1e293b" strokeWidth={1.5}
+        stroke="#1e293b" strokeWidth={2}
       />
-      {/* Ground hatching */}
       {Array.from({ length: Math.ceil((rackDepth * sc + 30) / 6) }).map((_, i) => (
         <line
           key={i}
-          x1={ox - 15 + i * 6}
-          y1={oy}
-          x2={ox - 15 + i * 6 - 5}
-          y2={oy + 5}
-          stroke="#64748b"
-          strokeWidth={0.5}
+          x1={ox - 15 + i * 6} y1={oy + 1}
+          x2={ox - 15 + i * 6 - 5} y2={oy + 6}
+          stroke="#64748b" strokeWidth={0.5}
         />
       ))}
 
       {/* Base plates */}
-      <rect
-        x={ox}
-        y={toY(basePlateHeight)}
-        width={uprightWidth * sc * 0.8}
-        height={basePlateHeight * sc}
-        fill="#64748b"
-        stroke="#1e293b"
-        strokeWidth={0.8}
-      />
-      <rect
-        x={ox + (rackDepth - uprightWidth * 0.8) * sc}
-        y={toY(basePlateHeight)}
-        width={uprightWidth * sc * 0.8}
-        height={basePlateHeight * sc}
-        fill="#64748b"
-        stroke="#1e293b"
-        strokeWidth={0.8}
-      />
+      <rect x={ox} y={toY(BASE_PLATE_HEIGHT)} width={uprightSection * sc} height={BASE_PLATE_HEIGHT * sc}
+        fill="#78716c" stroke="#1e293b" strokeWidth={0.8} />
+      <rect x={ox + (rackDepth - uprightSection) * sc} y={toY(BASE_PLATE_HEIGHT)} width={uprightSection * sc} height={BASE_PLATE_HEIGHT * sc}
+        fill="#78716c" stroke="#1e293b" strokeWidth={0.8} />
 
-      {/* Uprights (2 columns in side view) */}
-      <rect
-        x={ox}
-        y={toY(totalRackHeight)}
-        width={uprightWidth * sc * 0.5}
-        height={(totalRackHeight - basePlateHeight) * sc}
-        fill="none"
-        stroke="#1e293b"
-        strokeWidth={1}
-      />
-      <rect
-        x={ox + (rackDepth - uprightWidth * 0.5) * sc}
-        y={toY(totalRackHeight)}
-        width={uprightWidth * sc * 0.5}
-        height={(totalRackHeight - basePlateHeight) * sc}
-        fill="none"
-        stroke="#1e293b"
-        strokeWidth={1}
-      />
+      {/* Uprights (front and back from side view) */}
+      <rect x={ox} y={toY(totalRackHeight)} width={uprightSection * sc} height={(totalRackHeight - BASE_PLATE_HEIGHT) * sc}
+        fill="#e2e8f0" stroke="#1e293b" strokeWidth={1} />
+      <rect x={ox + (rackDepth - uprightSection) * sc} y={toY(totalRackHeight)} width={uprightSection * sc} height={(totalRackHeight - BASE_PLATE_HEIGHT) * sc}
+        fill="#e2e8f0" stroke="#1e293b" strokeWidth={1} />
 
-      {/* Diagonal bracing (X-pattern between uprights) */}
+      {/* Diagonal bracing (X-pattern between front and back uprights) */}
       {Array.from({ length: levels }).map((_, i) => {
-        const y1mm = basePlateHeight + i * levelHeight;
-        const y2mm = basePlateHeight + (i + 1) * levelHeight;
+        const y1mm = BASE_PLATE_HEIGHT + i * levelHeight;
+        const y2mm = BASE_PLATE_HEIGHT + (i + 1) * levelHeight;
+        const midY = (y1mm + y2mm) / 2;
         return (
           <g key={`brace-${i}`}>
             <line
-              x1={ox + uprightWidth * sc * 0.5}
-              y1={toY(y1mm)}
-              x2={ox + (rackDepth - uprightWidth * 0.5) * sc}
-              y2={toY(y2mm)}
-              stroke="#94a3b8"
-              strokeWidth={0.6}
+              x1={ox + uprightSection * sc} y1={toY(y1mm)}
+              x2={ox + (rackDepth - uprightSection) * sc} y2={toY(midY)}
+              stroke="#94a3b8" strokeWidth={0.5}
             />
             <line
-              x1={ox + (rackDepth - uprightWidth * 0.5) * sc}
-              y1={toY(y1mm)}
-              x2={ox + uprightWidth * sc * 0.5}
-              y2={toY(y2mm)}
-              stroke="#94a3b8"
-              strokeWidth={0.6}
+              x1={ox + (rackDepth - uprightSection) * sc} y1={toY(y1mm)}
+              x2={ox + uprightSection * sc} y2={toY(midY)}
+              stroke="#94a3b8" strokeWidth={0.5}
             />
-            {/* Horizontal tie */}
             <line
-              x1={ox + uprightWidth * sc * 0.5}
-              y1={toY((y1mm + y2mm) / 2)}
-              x2={ox + (rackDepth - uprightWidth * 0.5) * sc}
-              y2={toY((y1mm + y2mm) / 2)}
-              stroke="#94a3b8"
-              strokeWidth={0.3}
-              strokeDasharray="3,2"
+              x1={ox + uprightSection * sc} y1={toY(midY)}
+              x2={ox + (rackDepth - uprightSection) * sc} y2={toY(y2mm)}
+              stroke="#94a3b8" strokeWidth={0.5}
+            />
+            <line
+              x1={ox + (rackDepth - uprightSection) * sc} y1={toY(midY)}
+              x2={ox + uprightSection * sc} y2={toY(y2mm)}
+              stroke="#94a3b8" strokeWidth={0.5}
+            />
+            {/* Horizontal tie at mid-height */}
+            <line
+              x1={ox + uprightSection * sc} y1={toY(midY)}
+              x2={ox + (rackDepth - uprightSection) * sc} y2={toY(midY)}
+              stroke="#94a3b8" strokeWidth={0.3} strokeDasharray="3,2"
             />
           </g>
         );
       })}
 
-      {/* Beams (shown as short horizontal bars in side view) */}
+      {/* Beams and pallets for each level */}
       {Array.from({ length: levels }).map((_, levelIdx) => {
-        const beamY = basePlateHeight + (levelIdx + 1) * levelHeight;
+        const beamBottom = BASE_PLATE_HEIGHT + (levelIdx + 1) * levelHeight - BEAM_HEIGHT - CLEARANCE_ABOVE_PALLET;
+        const beamTop = beamBottom + BEAM_HEIGHT;
         return (
           <g key={`beam-${levelIdx}`}>
+            {/* Beam (full depth, shown as horizontal bar) */}
             <rect
-              x={ox}
-              y={toY(beamY)}
-              width={rackDepth * sc}
-              height={beamHeight * sc}
-              fill="#f59e0b11"
-              stroke="#b45309"
-              strokeWidth={0.6}
+              x={ox} y={toY(beamTop)}
+              width={rackDepth * sc} height={BEAM_HEIGHT * sc}
+              fill="#fef3c7" stroke="#d97706" strokeWidth={0.6}
             />
-            {/* Pallet on beam (shown from side) */}
+            {/* Pallet sitting on beam (side view - shows depth) */}
             <rect
-              x={ox + rackDepth * sc * 0.1}
-              y={toY(beamY + pallet.depth * 0.1 + pallet.height * 0.5)}
-              width={rackDepth * sc * 0.8}
-              height={pallet.height * sc * 0.4}
-              fill="#dbeafe"
-              stroke="#2563eb"
-              strokeWidth={0.4}
+              x={ox + rackDepth * sc * 0.05}
+              y={toY(beamTop + pallet.height)}
+              width={rackDepth * sc * 0.9}
+              height={pallet.height * sc}
+              fill="#dbeafe" stroke="#2563eb" strokeWidth={0.4}
             />
+            {/* Pallet stopper (back) */}
+            <line
+              x1={ox + (rackDepth - uprightSection * 0.5) * sc}
+              y1={toY(beamTop)}
+              x2={ox + (rackDepth - uprightSection * 0.5) * sc}
+              y2={toY(beamTop + pallet.height * 0.4)}
+              stroke="#dc2626" strokeWidth={1.2}
+            />
+            <text
+              x={ox + rackDepth * sc + 6}
+              y={toY(beamTop + pallet.height / 2) + 3}
+              fontSize="6" fontFamily="Courier New, monospace" fill="#64748b"
+            >
+              L{levelIdx + 1}
+            </text>
           </g>
-        );
-      })}
-
-      {/* Pallet stopper indicators */}
-      {Array.from({ length: levels }).map((_, levelIdx) => {
-        const beamY = basePlateHeight + (levelIdx + 1) * levelHeight;
-        return (
-          <line
-            key={`stopper-${levelIdx}`}
-            x1={ox + (rackDepth - uprightWidth * 0.3) * sc}
-            y1={toY(beamY + beamHeight)}
-            x2={ox + (rackDepth - uprightWidth * 0.3) * sc}
-            y2={toY(beamY + beamHeight + pallet.height * 0.3)}
-            stroke="#dc2626"
-            strokeWidth={1}
-          />
         );
       })}
 
       {/* Dimension: Rack Depth (bottom) */}
       <DimensionLine
-        x1={ox}
-        y1={oy}
-        x2={ox + rackDepth * sc}
-        y2={oy}
+        x1={ox} y1={oy}
+        x2={ox + rackDepth * sc} y2={oy}
         label={`${formatDimension(rackDepth, unit)} ${unit}`}
         offset={18}
         side="bottom"
@@ -204,26 +165,30 @@ export const RackSideView = forwardRef<SVGSVGElement, Props>(function RackSideVi
 
       {/* Dimension: Total Height (right side) */}
       <DimensionLine
-        x1={ox + rackDepth * sc}
-        y1={oy}
-        x2={ox + rackDepth * sc}
-        y2={toY(totalRackHeight)}
+        x1={ox + rackDepth * sc} y1={oy}
+        x2={ox + rackDepth * sc} y2={toY(totalRackHeight)}
         label={`${formatDimension(totalRackHeight, unit)} ${unit}`}
-        offset={22}
+        offset={26}
         side="right"
         fontSize={8}
       />
 
-      {/* Labels */}
+      {/* Upright height label */}
       <text
         x={ox + rackDepth * sc / 2}
         y={toY(totalRackHeight) - 6}
-        textAnchor="middle"
-        fontSize="7"
-        fontFamily="Courier New, monospace"
-        fill="#64748b"
+        textAnchor="middle" fontSize="7" fontFamily="Courier New, monospace" fill="#64748b"
       >
         Upright Ht: {formatDimension(totalRackHeight, unit)} {unit}
+      </text>
+
+      {/* Pallet stopper label */}
+      <text
+        x={ox + rackDepth * sc * 0.85}
+        y={toY(totalRackHeight) - 6 + 10}
+        textAnchor="middle" fontSize="5" fontFamily="Courier New, monospace" fill="#dc2626"
+      >
+        Pallet stopper
       </text>
     </svg>
   );

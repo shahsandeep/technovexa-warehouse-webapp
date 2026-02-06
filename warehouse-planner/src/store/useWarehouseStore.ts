@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import type {
   WarehouseConfig,
@@ -13,24 +13,99 @@ import {
   DEFAULT_WAREHOUSE,
   DEFAULT_PALLET,
   RACK_COLORS,
+  calcAutoLevels,
 } from '../types';
 
 export function useWarehouseStore() {
   const [warehouse, setWarehouse] = useState<WarehouseConfig>(DEFAULT_WAREHOUSE);
   const [pallet, setPallet] = useState<PalletConfig>(DEFAULT_PALLET);
+
+  // Auto-calculate levels from warehouse height + pallet height
+  const autoLevels = useMemo(
+    () => calcAutoLevels(warehouse.height, pallet.height),
+    [warehouse.height, pallet.height]
+  );
+
   const [rackTypes, setRackTypes] = useState<RackType[]>([
     {
       id: uuidv4(),
       name: 'A',
       bayWidth: 2700,
       rackDepth: 1000,
-      levels: 4,
+      levels: calcAutoLevels(DEFAULT_WAREHOUSE.height, DEFAULT_PALLET.height),
       color: RACK_COLORS[0],
     },
   ]);
   const [placements, setPlacements] = useState<RackPlacement[]>([]);
   const [gangways, setGangways] = useState<Gangway[]>([]);
   const [entryPoints, setEntryPoints] = useState<EntryPoint[]>([]);
+  const [selectedPlacementId, setSelectedPlacementId] = useState<string | null>(null);
+
+  // ─── Undo/Redo ───
+  const historyRef = useRef<{ entries: RackPlacement[][]; index: number }>({ entries: [], index: -1 });
+  const [historyVersion, setHistoryVersion] = useState(0);
+  const placementsRef = useRef(placements);
+  placementsRef.current = placements;
+
+  const pushHistory = useCallback(() => {
+    const h = historyRef.current;
+    const snapshot = placementsRef.current.map((p) => ({ ...p }));
+    h.entries = h.entries.slice(0, h.index + 1);
+    h.entries.push(snapshot);
+    h.index = h.entries.length - 1;
+    if (h.entries.length > 50) {
+      h.entries.shift();
+      h.index--;
+    }
+    setHistoryVersion((v) => v + 1);
+  }, []);
+
+  const undo = useCallback(() => {
+    const h = historyRef.current;
+    if (h.index > 0) {
+      h.index--;
+      setPlacements(h.entries[h.index].map((p) => ({ ...p })));
+      setHistoryVersion((v) => v + 1);
+    }
+  }, []);
+
+  const redo = useCallback(() => {
+    const h = historyRef.current;
+    if (h.index < h.entries.length - 1) {
+      h.index++;
+      setPlacements(h.entries[h.index].map((p) => ({ ...p })));
+      setHistoryVersion((v) => v + 1);
+    }
+  }, []);
+
+  // Reference historyVersion in render to make canUndo/canRedo reactive
+  void historyVersion;
+  const canUndo = historyRef.current.index > 0;
+  const canRedo = historyRef.current.index < historyRef.current.entries.length - 1;
+
+  // Initialize history when placements first appear
+  const historyInitialized = useRef(false);
+  useEffect(() => {
+    if (!historyInitialized.current && placements.length > 0) {
+      historyInitialized.current = true;
+      historyRef.current = {
+        entries: [placements.map((p) => ({ ...p }))],
+        index: 0,
+      };
+      setHistoryVersion((v) => v + 1);
+    }
+  }, [placements]);
+
+  // When warehouse height or pallet height changes, update all rack type levels
+  const prevAutoLevels = useRef(autoLevels);
+  useEffect(() => {
+    if (prevAutoLevels.current !== autoLevels) {
+      prevAutoLevels.current = autoLevels;
+      setRackTypes((prev) =>
+        prev.map((rt) => ({ ...rt, levels: autoLevels }))
+      );
+    }
+  }, [autoLevels]);
 
   const addRackType = useCallback(() => {
     const nextLetter = String.fromCharCode(65 + rackTypes.length);
@@ -42,11 +117,11 @@ export function useWarehouseStore() {
         name: nextLetter,
         bayWidth: 2700,
         rackDepth: 1000,
-        levels: 4,
+        levels: autoLevels,
         color: RACK_COLORS[colorIndex],
       },
     ]);
-  }, [rackTypes.length]);
+  }, [rackTypes.length, autoLevels]);
 
   const updateRackType = useCallback((id: string, updates: Partial<RackType>) => {
     setRackTypes((prev) =>
@@ -82,6 +157,29 @@ export function useWarehouseStore() {
 
   const removePlacement = useCallback((id: string) => {
     setPlacements((prev) => prev.filter((p) => p.id !== id));
+    setSelectedPlacementId((sel) => (sel === id ? null : sel));
+  }, []);
+
+  const duplicatePlacement = useCallback((id: string) => {
+    setPlacements((prev) => {
+      const source = prev.find((p) => p.id === id);
+      if (!source) return prev;
+      const newId = uuidv4();
+      const newPlacement: RackPlacement = {
+        ...source,
+        id: newId,
+        x: source.x + 500,
+        y: source.y + 500,
+      };
+      setTimeout(() => setSelectedPlacementId(newId), 0);
+      return [...prev, newPlacement];
+    });
+  }, []);
+
+  const rotatePlacement = useCallback((id: string) => {
+    setPlacements((prev) =>
+      prev.map((p) => (p.id === id ? { ...p, rotation: p.rotation === 0 ? 90 : 0 } : p))
+    );
   }, []);
 
   const addGangway = useCallback(() => {
@@ -170,19 +268,16 @@ export function useWarehouseStore() {
   // Auto-layout: generate rack placements from rack types
   const autoLayout = useCallback(() => {
     const newPlacements: RackPlacement[] = [];
-    const aisleWidth = 3000; // 3m aisles
+    const aisleWidth = 3000;
     const wallClearance = 500;
 
     let currentY = wallClearance;
 
-    // Sort rack types to fill the warehouse
     for (const rt of rackTypes) {
       const bayCount = Math.floor((warehouse.length - 2 * wallClearance) / rt.bayWidth);
       if (bayCount <= 0) continue;
 
-      // Place pairs of racks (back-to-back) with aisles
       while (currentY + rt.rackDepth * 2 + aisleWidth <= warehouse.width - wallClearance) {
-        // First rack row
         newPlacements.push({
           id: uuidv4(),
           rackTypeId: rt.id,
@@ -194,7 +289,6 @@ export function useWarehouseStore() {
 
         currentY += rt.rackDepth;
 
-        // Second rack row (back-to-back)
         newPlacements.push({
           id: uuidv4(),
           rackTypeId: rt.id,
@@ -207,7 +301,6 @@ export function useWarehouseStore() {
         currentY += rt.rackDepth + aisleWidth;
       }
 
-      // If space for one more single row
       if (currentY + rt.rackDepth <= warehouse.width - wallClearance) {
         newPlacements.push({
           id: uuidv4(),
@@ -222,7 +315,21 @@ export function useWarehouseStore() {
     }
 
     setPlacements(newPlacements);
+    setSelectedPlacementId(null);
+    // Reset history for new layout
+    historyRef.current = { entries: [newPlacements.map((p) => ({ ...p }))], index: 0 };
+    historyInitialized.current = true;
+    setHistoryVersion((v) => v + 1);
   }, [rackTypes, warehouse]);
+
+  // Auto-layout on first mount
+  const hasAutoLayouted = useRef(false);
+  useEffect(() => {
+    if (!hasAutoLayouted.current) {
+      hasAutoLayouted.current = true;
+      autoLayout();
+    }
+  }, [autoLayout]);
 
   return {
     warehouse,
@@ -230,6 +337,7 @@ export function useWarehouseStore() {
     pallet,
     setPallet,
     rackTypes,
+    autoLevels,
     addRackType,
     updateRackType,
     removeRackType,
@@ -237,6 +345,10 @@ export function useWarehouseStore() {
     addPlacement,
     updatePlacement,
     removePlacement,
+    duplicatePlacement,
+    rotatePlacement,
+    selectedPlacementId,
+    setSelectedPlacementId,
     gangways,
     addGangway,
     updateGangway,
@@ -248,5 +360,10 @@ export function useWarehouseStore() {
     calculations,
     grandTotalPallets,
     autoLayout,
+    pushHistory,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
   };
 }

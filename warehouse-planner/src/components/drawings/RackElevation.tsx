@@ -1,5 +1,6 @@
 import { forwardRef } from 'react';
 import type { RackType, PalletConfig, Unit } from '../../types';
+import { BEAM_HEIGHT, BASE_PLATE_HEIGHT, UPRIGHT_WIDTH, CLEARANCE_ABOVE_PALLET, calcRackHeight } from '../../types';
 import { formatDimension } from '../../utils/geometry';
 import { DimensionLine } from './DimensionLine';
 
@@ -8,38 +9,35 @@ interface Props {
   pallet: PalletConfig;
   unit: Unit;
   loadCapacity: number;
+  warehouseHeight: number;
   width?: number;
   height?: number;
 }
 
 export const RackElevation = forwardRef<SVGSVGElement, Props>(function RackElevation(
-  { rackType, pallet, unit, loadCapacity, width = 500, height = 350 },
+  { rackType, pallet, unit, loadCapacity, warehouseHeight, width = 600, height = 420 },
   ref
 ) {
-  const padding = 60;
+  const padding = 65;
   const drawW = width - 2 * padding;
   const drawH = height - 2 * padding;
 
-  // Rack geometry
   const bayWidth = rackType.bayWidth;
   const levels = rackType.levels;
   const palletsPerLevel = Math.floor(bayWidth / pallet.width);
-  const beamHeight = 100; // mm - beam thickness
-  const basePlateHeight = 50; // mm
-  const uprightWidth = 80; // mm
-  const levelHeight = pallet.height + 200; // pallet height + clearance
-  const totalRackHeight = basePlateHeight + levels * levelHeight + beamHeight;
+  const levelHeight = pallet.height + BEAM_HEIGHT + CLEARANCE_ABOVE_PALLET;
+  const totalRackHeight = calcRackHeight(levels, pallet.height);
 
-  // Scale to fit
-  const scaleX = drawW / (bayWidth + 200);
-  const scaleY = drawH / (totalRackHeight + 100);
+  // Scale to fit drawing area
+  const scaleX = drawW / (bayWidth + 300);
+  const scaleY = drawH / (Math.max(totalRackHeight, warehouseHeight) + 200);
   const sc = Math.min(scaleX, scaleY);
 
   const ox = padding + (drawW - bayWidth * sc) / 2;
-  const oy = padding + drawH;
-  // Drawing from bottom-up (floor at oy)
+  const oy = padding + drawH; // floor line
 
   const toY = (mmFromFloor: number) => oy - mmFromFloor * sc;
+  const uprightW = UPRIGHT_WIDTH * sc;
 
   return (
     <svg
@@ -52,26 +50,38 @@ export const RackElevation = forwardRef<SVGSVGElement, Props>(function RackEleva
       style={{ background: 'white' }}
     >
       {/* Title */}
-      <text x={width / 2} y={16} textAnchor="middle" fontSize="11" fontFamily="Courier New, monospace" fontWeight="bold" fill="#1e293b">
+      <text x={width / 2} y={14} textAnchor="middle" fontSize="11" fontFamily="Courier New, monospace" fontWeight="bold" fill="#1e293b">
         FRONT ELEVATION - TYPE {rackType.name} RACK
       </text>
-      <text x={width / 2} y={28} textAnchor="middle" fontSize="8" fontFamily="Courier New, monospace" fill="#64748b">
-        {palletsPerLevel} Pallets/Level x {levels} Levels = {palletsPerLevel * levels} Pallets | {loadCapacity} KGS UDL per Level
+      <text x={width / 2} y={26} textAnchor="middle" fontSize="8" fontFamily="Courier New, monospace" fill="#64748b">
+        {palletsPerLevel} Pallets/Level x {levels} Levels = {palletsPerLevel * levels} Pallets
       </text>
 
-      {/* Floor line */}
+      {/* Warehouse height reference line (dashed) */}
       <line
-        x1={ox - 20} y1={oy}
-        x2={ox + bayWidth * sc + 20} y2={oy}
-        stroke="#1e293b" strokeWidth={1.5}
+        x1={ox - 30} y1={toY(warehouseHeight)}
+        x2={ox + bayWidth * sc + 30} y2={toY(warehouseHeight)}
+        stroke="#94a3b8" strokeWidth={0.5} strokeDasharray="6,3"
       />
-      {/* Ground hatching */}
-      {Array.from({ length: Math.ceil((bayWidth * sc + 40) / 8) }).map((_, i) => (
+      <text
+        x={ox + bayWidth * sc + 35} y={toY(warehouseHeight) + 3}
+        fontSize="6" fontFamily="Courier New, monospace" fill="#94a3b8"
+      >
+        Ceiling ({formatDimension(warehouseHeight, unit)})
+      </text>
+
+      {/* Floor line with ground hatching */}
+      <line
+        x1={ox - 25} y1={oy}
+        x2={ox + bayWidth * sc + 25} y2={oy}
+        stroke="#1e293b" strokeWidth={2}
+      />
+      {Array.from({ length: Math.ceil((bayWidth * sc + 50) / 7) }).map((_, i) => (
         <line
           key={i}
-          x1={ox - 20 + i * 8}
-          y1={oy}
-          x2={ox - 20 + i * 8 - 6}
+          x1={ox - 25 + i * 7}
+          y1={oy + 1}
+          x2={ox - 25 + i * 7 - 5}
           y2={oy + 6}
           stroke="#64748b"
           strokeWidth={0.5}
@@ -79,158 +89,121 @@ export const RackElevation = forwardRef<SVGSVGElement, Props>(function RackEleva
       ))}
 
       {/* Base plates */}
-      <rect
-        x={ox}
-        y={toY(basePlateHeight)}
-        width={uprightWidth * sc}
-        height={basePlateHeight * sc}
-        fill="#64748b"
-        stroke="#1e293b"
-        strokeWidth={0.8}
-      />
-      <rect
-        x={ox + (bayWidth - uprightWidth) * sc}
-        y={toY(basePlateHeight)}
-        width={uprightWidth * sc}
-        height={basePlateHeight * sc}
-        fill="#64748b"
-        stroke="#1e293b"
-        strokeWidth={0.8}
-      />
+      <rect x={ox} y={toY(BASE_PLATE_HEIGHT)} width={uprightW} height={BASE_PLATE_HEIGHT * sc}
+        fill="#78716c" stroke="#1e293b" strokeWidth={0.8} />
+      <rect x={ox + bayWidth * sc - uprightW} y={toY(BASE_PLATE_HEIGHT)} width={uprightW} height={BASE_PLATE_HEIGHT * sc}
+        fill="#78716c" stroke="#1e293b" strokeWidth={0.8} />
 
-      {/* Uprights (vertical columns) */}
+      {/* Left upright column */}
       <rect
-        x={ox}
-        y={toY(totalRackHeight)}
-        width={uprightWidth * sc}
-        height={(totalRackHeight - basePlateHeight) * sc}
-        fill="none"
-        stroke="#1e293b"
-        strokeWidth={1.2}
+        x={ox} y={toY(totalRackHeight)}
+        width={uprightW} height={(totalRackHeight - BASE_PLATE_HEIGHT) * sc}
+        fill="#e2e8f0" stroke="#1e293b" strokeWidth={1.2}
       />
+      {/* Right upright column */}
       <rect
-        x={ox + (bayWidth - uprightWidth) * sc}
-        y={toY(totalRackHeight)}
-        width={uprightWidth * sc}
-        height={(totalRackHeight - basePlateHeight) * sc}
-        fill="none"
-        stroke="#1e293b"
-        strokeWidth={1.2}
+        x={ox + bayWidth * sc - uprightW} y={toY(totalRackHeight)}
+        width={uprightW} height={(totalRackHeight - BASE_PLATE_HEIGHT) * sc}
+        fill="#e2e8f0" stroke="#1e293b" strokeWidth={1.2}
       />
 
       {/* Diagonal bracing on uprights */}
       {Array.from({ length: levels }).map((_, i) => {
-        const y1 = basePlateHeight + i * levelHeight;
-        const y2 = basePlateHeight + (i + 1) * levelHeight;
+        const yBot = BASE_PLATE_HEIGHT + i * levelHeight;
+        const yTop = BASE_PLATE_HEIGHT + (i + 1) * levelHeight;
+        const midY = (yBot + yTop) / 2;
         return (
           <g key={`brace-${i}`}>
-            {/* Left upright bracing */}
-            <line
-              x1={ox + uprightWidth * sc * 0.2}
-              y1={toY(y1)}
-              x2={ox + uprightWidth * sc * 0.8}
-              y2={toY(y2)}
-              stroke="#94a3b8"
-              strokeWidth={0.4}
-            />
-            <line
-              x1={ox + uprightWidth * sc * 0.8}
-              y1={toY(y1)}
-              x2={ox + uprightWidth * sc * 0.2}
-              y2={toY(y2)}
-              stroke="#94a3b8"
-              strokeWidth={0.4}
-            />
-            {/* Right upright bracing */}
-            <line
-              x1={ox + (bayWidth - uprightWidth) * sc + uprightWidth * sc * 0.2}
-              y1={toY(y1)}
-              x2={ox + (bayWidth - uprightWidth) * sc + uprightWidth * sc * 0.8}
-              y2={toY(y2)}
-              stroke="#94a3b8"
-              strokeWidth={0.4}
-            />
-            <line
-              x1={ox + (bayWidth - uprightWidth) * sc + uprightWidth * sc * 0.8}
-              y1={toY(y1)}
-              x2={ox + (bayWidth - uprightWidth) * sc + uprightWidth * sc * 0.2}
-              y2={toY(y2)}
-              stroke="#94a3b8"
-              strokeWidth={0.4}
-            />
+            {/* Left X-brace */}
+            <line x1={ox + 2} y1={toY(yBot)} x2={ox + uprightW - 2} y2={toY(midY)} stroke="#94a3b8" strokeWidth={0.5} />
+            <line x1={ox + uprightW - 2} y1={toY(yBot)} x2={ox + 2} y2={toY(midY)} stroke="#94a3b8" strokeWidth={0.5} />
+            <line x1={ox + 2} y1={toY(midY)} x2={ox + uprightW - 2} y2={toY(yTop)} stroke="#94a3b8" strokeWidth={0.5} />
+            <line x1={ox + uprightW - 2} y1={toY(midY)} x2={ox + 2} y2={toY(yTop)} stroke="#94a3b8" strokeWidth={0.5} />
+            {/* Right X-brace */}
+            <line x1={ox + bayWidth * sc - uprightW + 2} y1={toY(yBot)} x2={ox + bayWidth * sc - 2} y2={toY(midY)} stroke="#94a3b8" strokeWidth={0.5} />
+            <line x1={ox + bayWidth * sc - 2} y1={toY(yBot)} x2={ox + bayWidth * sc - uprightW + 2} y2={toY(midY)} stroke="#94a3b8" strokeWidth={0.5} />
+            <line x1={ox + bayWidth * sc - uprightW + 2} y1={toY(midY)} x2={ox + bayWidth * sc - 2} y2={toY(yTop)} stroke="#94a3b8" strokeWidth={0.5} />
+            <line x1={ox + bayWidth * sc - 2} y1={toY(midY)} x2={ox + bayWidth * sc - uprightW + 2} y2={toY(yTop)} stroke="#94a3b8" strokeWidth={0.5} />
           </g>
         );
       })}
 
       {/* Beams and pallets for each level */}
       {Array.from({ length: levels }).map((_, levelIdx) => {
-        const beamY = basePlateHeight + (levelIdx + 1) * levelHeight;
-        const palletY = beamY + beamHeight;
+        const beamBottom = BASE_PLATE_HEIGHT + (levelIdx + 1) * levelHeight - BEAM_HEIGHT - CLEARANCE_ABOVE_PALLET;
+        const beamTop = beamBottom + BEAM_HEIGHT;
+        // Pallet sits on top of beam
+        const palletBottom = beamTop;
 
         return (
           <g key={`level-${levelIdx}`}>
-            {/* Beam (horizontal bar) */}
+            {/* Beam pair (two horizontal I-beam bars) */}
             <rect
-              x={ox + uprightWidth * sc}
-              y={toY(beamY)}
-              width={(bayWidth - 2 * uprightWidth) * sc}
-              height={beamHeight * sc}
-              fill="#f59e0b22"
-              stroke="#b45309"
-              strokeWidth={0.8}
+              x={ox + uprightW} y={toY(beamTop)}
+              width={bayWidth * sc - 2 * uprightW} height={BEAM_HEIGHT * sc}
+              fill="#fef3c7" stroke="#d97706" strokeWidth={0.8}
             />
-            {/* Beam label */}
-            <text
-              x={ox + bayWidth * sc / 2}
-              y={toY(beamY) + beamHeight * sc / 2 + 3}
-              textAnchor="middle"
-              fontSize="6"
-              fontFamily="Courier New, monospace"
-              fill="#92400e"
-            >
-              BEAM L{levelIdx + 1}
-            </text>
+            {/* Beam center line */}
+            <line
+              x1={ox + uprightW} y1={toY(beamBottom + BEAM_HEIGHT / 2)}
+              x2={ox + bayWidth * sc - uprightW} y2={toY(beamBottom + BEAM_HEIGHT / 2)}
+              stroke="#d97706" strokeWidth={0.3} strokeDasharray="2,1"
+            />
 
-            {/* Pallets on this level */}
+            {/* Pallets sitting on this beam */}
             {Array.from({ length: palletsPerLevel }).map((_, palletIdx) => {
-              const palletX = uprightWidth + palletIdx * pallet.width + (bayWidth - 2 * uprightWidth - palletsPerLevel * pallet.width) / 2;
-              const pw = pallet.width * sc * 0.9;
-              const ph = pallet.height * sc * 0.7;
+              const spacing = (bayWidth - 2 * UPRIGHT_WIDTH - palletsPerLevel * pallet.width) / (palletsPerLevel + 1);
+              const palletX = UPRIGHT_WIDTH + spacing + palletIdx * (pallet.width + spacing);
+              const pw = pallet.width * sc;
+              const ph = pallet.height * sc;
 
               return (
                 <g key={`pallet-${levelIdx}-${palletIdx}`}>
-                  {/* Pallet base (wooden slats) */}
+                  {/* Pallet deck (bottom boards) */}
                   <rect
-                    x={ox + palletX * sc + pallet.width * sc * 0.05}
-                    y={toY(palletY + pallet.height * 0.7) + 1}
-                    width={pw}
-                    height={ph}
-                    fill="#dbeafe"
-                    stroke="#2563eb"
-                    strokeWidth={0.5}
+                    x={ox + palletX * sc} y={toY(palletBottom + pallet.height)}
+                    width={pw} height={ph}
+                    fill="#dbeafe" stroke="#2563eb" strokeWidth={0.6}
                   />
-                  {/* Load indication */}
+                  {/* Pallet deck boards (3 horizontal lines) */}
+                  <line
+                    x1={ox + palletX * sc} y1={toY(palletBottom + pallet.height * 0.15)}
+                    x2={ox + palletX * sc + pw} y2={toY(palletBottom + pallet.height * 0.15)}
+                    stroke="#2563eb" strokeWidth={0.3}
+                  />
+                  <line
+                    x1={ox + palletX * sc} y1={toY(palletBottom + pallet.height * 0.85)}
+                    x2={ox + palletX * sc + pw} y2={toY(palletBottom + pallet.height * 0.85)}
+                    stroke="#2563eb" strokeWidth={0.3}
+                  />
+                  {/* Load box on pallet */}
                   <rect
-                    x={ox + palletX * sc + pallet.width * sc * 0.1}
-                    y={toY(palletY + pallet.height * 0.7) + 1 + ph * 0.1}
-                    width={pw * 0.8}
-                    height={ph * 0.6}
-                    fill="#bfdbfe"
-                    stroke="#3b82f6"
-                    strokeWidth={0.3}
-                    rx={1}
+                    x={ox + palletX * sc + pw * 0.08}
+                    y={toY(palletBottom + pallet.height * 0.85)}
+                    width={pw * 0.84}
+                    height={pallet.height * 0.65 * sc}
+                    fill="#bfdbfe" stroke="#3b82f6" strokeWidth={0.4} rx={1}
                   />
                 </g>
               );
             })}
+
+            {/* Level label */}
+            <text
+              x={ox + bayWidth * sc + 8}
+              y={toY(palletBottom + pallet.height / 2) + 3}
+              fontSize="7" fontFamily="Courier New, monospace" fill="#64748b"
+            >
+              L{levelIdx + 1}
+            </text>
           </g>
         );
       })}
 
-      {/* Load capacity label */}
+      {/* Load capacity label at top */}
       <text
         x={ox + bayWidth * sc / 2}
-        y={toY(totalRackHeight) - 8}
+        y={toY(totalRackHeight) - 6}
         textAnchor="middle"
         fontSize="8"
         fontFamily="Courier New, monospace"
@@ -242,47 +215,45 @@ export const RackElevation = forwardRef<SVGSVGElement, Props>(function RackEleva
 
       {/* Dimension: Bay Width (bottom) */}
       <DimensionLine
-        x1={ox}
-        y1={oy}
-        x2={ox + bayWidth * sc}
-        y2={oy}
+        x1={ox} y1={oy}
+        x2={ox + bayWidth * sc} y2={oy}
         label={`${formatDimension(bayWidth, unit)} ${unit}`}
-        offset={18}
+        offset={20}
         side="bottom"
         fontSize={8}
       />
 
-      {/* Dimension: Total Height (right side) */}
+      {/* Dimension: Total Rack Height (right side) */}
       <DimensionLine
-        x1={ox + bayWidth * sc}
-        y1={oy}
-        x2={ox + bayWidth * sc}
-        y2={toY(totalRackHeight)}
-        label={`${formatDimension(totalRackHeight, unit)} ${unit}`}
-        offset={25}
+        x1={ox + bayWidth * sc} y1={oy}
+        x2={ox + bayWidth * sc} y2={toY(totalRackHeight)}
+        label={`Ht: ${formatDimension(totalRackHeight, unit)} ${unit}`}
+        offset={30}
         side="right"
         fontSize={8}
       />
 
-      {/* Level height dimensions (left side) */}
-      {Array.from({ length: levels }).map((_, i) => {
-        const y1mm = basePlateHeight + i * levelHeight;
-        const y2mm = basePlateHeight + (i + 1) * levelHeight;
-        return (
-          <DimensionLine
-            key={`lvl-dim-${i}`}
-            x1={ox}
-            y1={toY(y1mm)}
-            x2={ox}
-            y2={toY(y2mm)}
-            label={`${formatDimension(levelHeight, unit)}`}
-            offset={18 + i * 3}
-            side="left"
-            fontSize={6}
-            color="#64748b"
-          />
-        );
-      })}
+      {/* Level height dimensions (left side) - show just first level */}
+      <DimensionLine
+        x1={ox} y1={toY(BASE_PLATE_HEIGHT)}
+        x2={ox} y2={toY(BASE_PLATE_HEIGHT + levelHeight)}
+        label={`${formatDimension(levelHeight, unit)}`}
+        offset={22}
+        side="left"
+        fontSize={7}
+        color="#64748b"
+      />
+
+      {/* Pallet height annotation on first level */}
+      {palletsPerLevel > 0 && (
+        <text
+          x={ox - 10}
+          y={toY(BASE_PLATE_HEIGHT + levelHeight / 2) + 3}
+          textAnchor="end" fontSize="6" fontFamily="Courier New, monospace" fill="#94a3b8"
+        >
+          Level Ht
+        </text>
+      )}
     </svg>
   );
 });

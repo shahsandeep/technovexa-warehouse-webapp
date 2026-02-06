@@ -101,15 +101,11 @@ export function RackTypeForm({ rackTypes, pallet, unit, onAdd, onUpdate, onRemov
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-gray-500 mb-0.5">Levels</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={10}
-                    value={rt.levels}
-                    onChange={(e) => onUpdate(rt.id, { levels: Number(e.target.value) })}
-                    className="w-full px-2 py-1 text-xs border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none"
-                  />
+                  <label className="block text-xs text-gray-500 mb-0.5">Levels (auto)</label>
+                  <div className="w-full px-2 py-1 text-xs border border-gray-200 rounded bg-blue-50 text-blue-800 font-semibold">
+                    {rt.levels}
+                  </div>
+                  <span className="text-[10px] text-gray-400">From height</span>
                 </div>
               </div>
 

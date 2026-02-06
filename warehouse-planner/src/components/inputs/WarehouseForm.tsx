@@ -51,11 +51,11 @@ export function WarehouseForm({ warehouse, onChange }: Props) {
 
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Clear Height</label>
+            <label className="block text-xs font-medium text-gray-500 mb-1">Height</label>
             <input
               type="number"
-              value={warehouse.clearHeight}
-              onChange={(e) => update('clearHeight', Number(e.target.value))}
+              value={warehouse.height}
+              onChange={(e) => update('height', Number(e.target.value))}
               className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
             />
           </div>
